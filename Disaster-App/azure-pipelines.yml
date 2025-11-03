@@ -1,0 +1,94 @@
+﻿# azure-pipelines.yml
+trigger:
+- main
+
+pool:
+  vmImage: 'windows-latest'
+
+variables:
+  buildConfiguration: 'Release'
+  azureSubscription: 'your-azure-subscription'
+  webAppName: 'disaster-management-app'
+
+stages:
+- stage: Build
+  displayName: Build stage
+  jobs:
+  - job: Build
+    displayName: Build and test
+    steps:
+    - task: UseDotNet@2
+      displayName: 'Install .NET SDK'
+      inputs:
+        packageType: 'sdk'
+        version: '8.x'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Restore packages'
+      inputs:
+        command: 'restore'
+        projects: '**/*.csproj'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Build project'
+      inputs:
+        command: 'build'
+        arguments: '--configuration $(buildConfiguration)'
+        projects: '**/*.csproj'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Run tests'
+      inputs:
+        command: 'test'
+        arguments: '--configuration $(buildConfiguration)'
+        projects: '**/*Tests/*.csproj'
+
+    - task: PublishBuildArtifacts@1
+      displayName: 'Publish artifacts'
+      inputs:
+        PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+        ArtifactName: 'drop'
+        publishLocation: 'Container'
+
+- stage: Deploy
+  displayName: Deploy stage
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+  - deployment: Deploy
+    displayName: Deploy to Azure
+    environment: 'production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - download: current
+            artifact: drop
+            
+          - task: AzureWebApp@1
+            displayName: 'Deploy to Azure App Service'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              appType: 'webApp'
+              appName: '$(webAppName)'
+              package: '$(Pipeline.Workspace)/drop/**/*.zip'
+              # Continue from previous azure-pipelines.yml
+
+- task: AzureAppServiceManage@0
+  displayName: 'Start Azure App Service'
+  inputs:
+    azureSubscription: '$(azureSubscription)'
+    Action: 'Start Azure App Service'
+    WebAppName: '$(webAppName)'
+
+- task: AzureAppServiceManage@0
+  displayName: 'Warm up application'
+  inputs:
+    azureSubscription: '$(azureSubscription)'
+    Action: 'Warm Up Azure App Service'
+    WebAppName: '$(webAppName)'
+
+- script: |
+    echo "Deployment completed successfully!"
+    echo "Application URL: https://$(webAppName).azurewebsites.net"
+  displayName: 'Deployment status'

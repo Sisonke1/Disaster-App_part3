@@ -1,0 +1,74 @@
+﻿name: Disaster App Load and Stress Tests
+
+trigger:
+  branches:
+    include:
+    - main
+    - develop
+
+pr: none
+
+variables:
+  azureSubscription: 'Your Azure Subscription'
+  webAppName: 'disaster-app-prod'
+  loadTestClientCount: 10
+  loadTestDuration: 300
+
+stages:
+- stage: LoadTest
+  displayName: 'Load and Stress Testing'
+  jobs:
+  - job: PerformanceTests
+    displayName: 'Run Performance Tests'
+    pool:
+      vmImage: 'windows-latest'
+    
+    steps:
+    - task: NuGetToolInstaller@1
+      displayName: 'Install NuGet'
+    
+    - task: NuGetCommand@2
+      displayName: 'Restore NuGet Packages'
+      inputs:
+        restoreSolution: '**/*.sln'
+    
+    - task: VSTest@2
+      displayName: 'Run Unit Tests'
+      inputs:
+        platform: '$(BuildPlatform)'
+        configuration: '$(BuildConfiguration)'
+    
+    - task: AzureLoadTest@1
+      displayName: 'Run Smoke Load Test'
+      inputs:
+        azureSubscription: $(azureSubscription)
+        loadTestConfigFile: '**/SmokeTest.loadtest'
+        loadTestRunName: 'SmokeTest_$(Build.BuildId)'
+        agentCount: 1
+        runDuration: 60
+    
+    - task: AzureLoadTest@1
+      displayName: 'Run Normal Load Test'
+      inputs:
+        azureSubscription: $(azureSubscription)
+        loadTestConfigFile: '**/NormalLoadTest.loadtest'
+        loadTestRunName: 'NormalLoad_$(Build.BuildId)'
+        agentCount: $(loadTestClientCount)
+        runDuration: $(loadTestDuration)
+    
+    - task: AzureLoadTest@1
+      displayName: 'Run Stress Test'
+      inputs:
+        azureSubscription: $(azureSubscription)
+        loadTestConfigFile: '**/StressTest.loadtest'
+        loadTestRunName: 'StressTest_$(Build.BuildId)'
+        agentCount: 25
+        runDuration: 600
+        failureCriteria: 'AvgResponseTime>5000|RequestsPerSec<10'
+    
+    - task: PublishBuildArtifacts@1
+      displayName: 'Publish Test Results'
+      inputs:
+        PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+        ArtifactName: 'LoadTestResults'
+        publishLocation: 'Container'
